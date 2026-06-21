@@ -1,0 +1,41 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: log_analyzer_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_DB: log_analyzer
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d log_analyzer"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build: .
+    container_name: log_analyzer_web
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_ENV=production
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgrespassword@db:5432/log_analyzer
+      - LOG_LEVEL=INFO
+      - SUSPICIOUS_AUTH_FAIL_LIMIT=5
+      - SUSPICIOUS_TRAFFIC_LIMIT=100
+      - SUSPICIOUS_WINDOW_SECONDS=60
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      # Optional: Mount host directory containing log files for ingestion
+      - ./logs:/var/log/analyzer_logs:ro
+
+volumes:
+  postgres_data:

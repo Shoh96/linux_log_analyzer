@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Linux Log Analyzer - SRE Dashboard</title>
+    <!-- Google Fonts: Outfit -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chart.js for data visualization -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg-base: #060913;
+            --surface-glass: rgba(13, 20, 38, 0.65);
+            --border-glass: rgba(255, 255, 255, 0.08);
+            --border-glow: rgba(59, 130, 246, 0.25);
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --primary: #3b82f6;
+            --primary-glow: rgba(59, 130, 246, 0.15);
+            --accent: #a855f7;
+            --success: #10b981;
+            --success-glow: rgba(16, 185, 129, 0.15);
+            --warning: #f59e0b;
+            --warning-glow: rgba(245, 158, 11, 0.15);
+            --danger: #ef4444;
+            --danger-glow: rgba(239, 68, 68, 0.15);
+
+            --sidebar-width: 260px;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Outfit', sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-base);
+            background-image:
+                radial-gradient(circle at 0% 0%, rgba(99, 102, 241, 0.12) 0%, transparent 40%),
+                radial-gradient(circle at 100% 100%, rgba(168, 85, 247, 0.1) 0%, transparent 40%),
+                radial-gradient(circle at 50% 50%, rgba(59, 130, 246, 0.08) 0%, transparent 50%);
+            background-attachment: fixed;
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            overflow-x: hidden;
+        }
+
+        /* Sidebar Styles */
+        aside {
+            width: var(--sidebar-width);
+            background: rgba(10, 15, 30, 0.8);
+            border-right: 1px solid var(--border-glass);
+            display: flex;
+            flex-direction: column;
+            padding: 2rem 1.5rem;
+            position: fixed;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            z-index: 100;
+            backdrop-filter: blur(20px);
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            margin-bottom: 3rem;
+        }
+
+        .brand-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            box-shadow: 0 0 15px rgba(59, 130, 246, 0.4);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            color: white;
+            font-size: 1.1rem;
+        }
+
+        .brand-name {
+            font-weight: 700;
+            font-size: 1.25rem;
+            background: linear-gradient(135deg, #fff, #94a3b8);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .nav-list {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            flex-grow: 1;
+        }
+
+        .nav-item a {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 0.85rem 1rem;
+            color: var(--text-muted);
+            text-decoration: none;
+            border-radius: 12px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            border: 1px solid transparent;
+        }
+
+        .nav-item a:hover {
+            color: var(--text-main);
+            background: rgba(255, 255, 255, 0.03);
+        }
+
+        .nav-item.active a {
+            color: white;
+            background: var(--primary-glow);
+            border-color: var(--border-glow);
+            box-shadow: inset 0 0 10px rgba(59, 130, 246, 0.05);
+        }
+
+        .sidebar-footer {
+            border-top: 1px solid var(--border-glass);
+            padding-top: 1.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .health-indicator {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid var(--border-glass);
+            padding: 0.75rem 1rem;
+            border-radius: 10px;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+
+        .health-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+
+        .health-Good .health-dot {
+            background: var(--success);
+            box-shadow: 0 0 8px var(--success);
+        }
+
+        .health-Warning .health-dot {
+            background: var(--warning);
+            box-shadow: 0 0 8px var(--warning);
+        }
+
+        .health-Degraded .health-dot {
+            background: var(--danger);
+            box-shadow: 0 0 8px var(--danger);
+        }
+
+        /* Main Workspace Styles */
+        main {
+            margin-left: var(--sidebar-width);
+            flex-grow: 1;
+            padding: 2.5rem 3rem;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 2.5rem;
+        }
+
+        .header-title h2 {
+            font-size: 1.8rem;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+        }
+
+        .header-title p {
+            color: var(--text-muted);
+            font-size: 0.95rem;
+            margin-top: 0.25rem;
+        }
+
+        /* Glass Cards */
+        .glass-card {
+            background: var(--surface-glass);
+            border: 1px solid var(--border-glass);
+            border-radius: 16px;
+            backdrop-filter: blur(12px);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+            padding: 1.5rem;
+            margin-bottom: 2rem;
+            transition: border-color 0.2s ease;
+        }
+
+        .glass-card:hover {
+            border-color: rgba(255, 255, 255, 0.12);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+            border-bottom: 1px solid var(--border-glass);
+            padding-bottom: 0.75rem;
+        }
+
+        .card-title {
+            font-size: 1.15rem;
+            font-weight: 600;
+            color: var(--text-main);
+        }
+
+        /* Grid layouts */
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2.5rem;
+        }
+
+        .metric-card {
+            background: var(--surface-glass);
+            border: 1px solid var(--border-glass);
+            border-radius: 16px;
+            padding: 1.5rem;
+            backdrop-filter: blur(12px);
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .metric-label {
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--text-muted);
+            font-weight: 500;
+        }
+
+        .metric-value {
+            font-size: 2rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, #fff, #cbd5e1);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .metric-card.alert-active .metric-value {
+            color: var(--danger);
+            background: none;
+            -webkit-text-fill-color: initial;
+            text-shadow: 0 0 10px rgba(239, 68, 68, 0.2);
+        }
+
+        /* Two Column Layout */
+        .split-layout {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 2rem;
+            margin-bottom: 2rem;
+        }
+
+        @media (max-width: 1024px) {
+            .split-layout {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Table styles */
+        .table-container {
+            width: 100%;
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 0.9rem;
+        }
+
+        th {
+            color: var(--text-muted);
+            font-weight: 600;
+            padding: 0.85rem 1rem;
+            border-bottom: 1px solid var(--border-glass);
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        td {
+            padding: 0.85rem 1rem;
+            border-bottom: 1px solid var(--border-glass);
+            color: var(--text-main);
+        }
+
+        tr:last-child td {
+            border-bottom: none;
+        }
+
+        tr:hover td {
+            background: rgba(255, 255, 255, 0.015);
+        }
+
+        /* Badges */
+        .badge {
+            padding: 0.2rem 0.6rem;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            display: inline-block;
+        }
+
+        .badge-critical {
+            background: var(--danger-glow);
+            color: var(--danger);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+
+        .badge-high {
+            background: var(--warning-glow);
+            color: var(--warning);
+            border: 1px solid rgba(245, 158, 11, 0.3);
+        }
+
+        .badge-medium {
+            background: var(--primary-glow);
+            color: var(--primary);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+        }
+
+        .badge-low {
+            background: var(--success-glow);
+            color: var(--success);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+
+        .badge-success {
+            background: var(--success-glow);
+            color: var(--success);
+        }
+
+        .badge-failure {
+            background: var(--danger-glow);
+            color: var(--danger);
+        }
+
+        /* UI elements list */
+        .log-row {
+            font-family: monospace;
+            font-size: 0.8rem;
+            color: #cbd5e1;
+        }
+
+        .ip-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.75rem 0;
+            border-bottom: 1px solid var(--border-glass);
+        }
+
+        .ip-item:last-child {
+            border-bottom: none;
+        }
+
+        .ip-address {
+            font-family: monospace;
+            font-weight: 500;
+        }
+
+        .ip-count {
+            font-weight: 700;
+            color: var(--danger);
+        }
+
+        /* Charts wrapper */
+        .chart-box {
+            position: relative;
+            height: 250px;
+            width: 100%;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Sidebar -->
+    <aside>
+        <div class="brand">
+            <div class="brand-icon">L</div>
+            <div class="brand-name">LogAnalyzer</div>
+        </div>
+
+        <ul class="nav-list">
+            <li class="nav-item {% if active_tab == 'summary' %}active{% endif %}">
+                <a href="/summary">
+                    <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M4 6a2 2 0 012-2h2a2 2 0 012 2v4a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v4a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v4a2 2 0 01-2 2H6a2 2 0 01-2-2v-4zM14 16a2 2 0 012-2h2a2 2 0 012 2v4a2 2 0 01-2 2h-2a2 2 0 01-2-2v-4z">
+                        </path>
+                    </svg>
+                    Summary
+                </a>
+            </li>
+            <li class="nav-item {% if active_tab == 'errors' %}active{% endif %}">
+                <a href="/errors">
+                    <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z">
+                        </path>
+                    </svg>
+                    Errors
+                </a>
+            </li>
+            <li class="nav-item {% if active_tab == 'security' %}active{% endif %}">
+                <a href="/security">
+                    <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z">
+                        </path>
+                    </svg>
+                    Security
+                </a>
+            </li>
+            <li class="nav-item {% if active_tab == 'traffic' %}active{% endif %}">
+                <a href="/traffic">
+                    <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                    </svg>
+                    Traffic
+                </a>
+            </li>
+        </ul>
+
+        <div class="sidebar-footer">
+            <div class="health-indicator health-{{ summary.system_health }}">
+                <span class="health-dot"></span>
+                <span>Health: {{ summary.system_health }}</span>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main>
+        <header>
+            <div class="header-title">
+                <h2>
+                    {% if active_tab == 'summary' %}Dashboard Overview
+                    {% elif active_tab == 'errors' %}Error Diagnostics
+                    {% elif active_tab == 'security' %}Security Analytics
+                    {% elif active_tab == 'traffic' %}Web Traffic Analysis
+                    {% endif %}
+                </h2>
+                <p>Linux Log Analyzer & Anomaly Audits</p>
+            </div>
+        </header>
+
+        <!-- Dynamic Content -->
+        {% if active_tab == 'summary' %}
+        <!-- Summary Tab Content -->
+        <section class="metrics-grid">
+            <div class="metric-card">
+                <span class="metric-label">Total Logs Ingested</span>
+                <span class="metric-value">{{ summary.total_logs|safe }}</span>
+            </div>
+            <div class="metric-card">
+                <span class="metric-label">Syslog Ingests</span>
+                <span class="metric-value">{{ summary.counts.syslog|safe }}</span>
+            </div>
+            <div class="metric-card">
+                <span class="metric-label">Nginx Logs</span>
+                <span class="metric-value">{{ summary.counts.nginx_access|safe }}</span>
+            </div>
+            <div class="metric-card {% if summary.counts.suspicious_activities > 0 %}alert-active{% endif %}">
+                <span class="metric-label">Anomalies Detected</span>
+                <span class="metric-value">{{ summary.counts.suspicious_activities|safe }}</span>
+            </div>
+        </section>
+
+        <div class="glass-card">
+            <div class="card-header">
+                <span class="card-title">💾 Active Ingestion Log Cursors</span>
+            </div>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Log File Path</th>
+                            <th>Byte Offset Position</th>
+                            <th>Last Ingestion Process Run</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if not summary.parsers %}
+                        <tr>
+                            <td colspan="3" style="text-align: center; color: var(--text-muted);">No log files ingested
+                                yet. Ingest via CLI to view status.</td>
+                        </tr>
+                        {% else %}
+                        {% for p in summary.parsers %}
+                        <tr>
+                            <td style="font-family: monospace;">{{ p.file_path }}</td>
+                            <td style="font-weight: 600;">{{ p.last_position }} bytes</td>
+                            <td style="color: var(--text-muted);">{{ p.last_parsed_at.replace('T', ' ')[:19] if
+                                p.last_parsed_at else 'N/A' }}</td>
+                        </tr>
+                        {% endfor %}
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="glass-card">
+            <div class="card-header">
+                <span class="card-title">ℹ️ SRE Log Parser Guidelines</span>
+            </div>
+            <div style="line-height: 1.6; color: var(--text-muted); font-size: 0.95rem;">
+                <p style="margin-bottom: 0.75rem;">This tool performs incremental, high-efficiency parsing on system,
+                    auth, and web service logs. Use the command line runner to import raw log segments:</p>
+                <pre
+                    style="background: rgba(0,0,0,0.2); padding: 0.85rem; border-radius: 8px; border: 1px solid var(--border-glass); color: #60a5fa; font-family: monospace; font-size: 0.85rem;">python cli.py ingest --file /var/log/nginx/access.log --type nginx-access</pre>
+                <p style="margin-top: 0.75rem;">The analyzer tracks parsing position automatically so you can safely run
+                    cron executions of the script without reprocessing lines.</p>
+            </div>
+        </div>
+
+        {% elif active_tab == 'errors' %}
+        <!-- Errors Tab Content -->
+        <div class="split-layout">
+            <div class="glass-card">
+                <div class="card-header">
+                    <span class="card-title">❌ Top Nginx Error Messages</span>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Error Message</th>
+                                <th style="text-align: right;">Count</th>
+                                <th>Last Incident Time</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% if not data.nginx_top_errors %}
+                            <tr>
+                                <td colspan="3" style="text-align: center; color: var(--text-muted);">No nginx error
+                                    logs recorded.</td>
+                            </tr>
+                            {% else %}
+                            {% for e in data.nginx_top_errors %}
+                            <tr>
+                                <td class="log-row"
+                                    style="max-width: 400px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                    {{ e.message }}</td>
+                                <td style="text-align: right; font-weight: 700;">{{ e.count }}</td>
+                                <td style="color: var(--text-muted); font-size: 0.8rem;">{{ e.last_seen.replace('T', '
+                                    ')[:19] if e.last_seen else 'N/A' }}</td>
+                            </tr>
+                            {% endfor %}
+                            {% endif %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="glass-card">
+                <div class="card-header">
+                    <span class="card-title">⚠️ Error Levels breakdown</span>
+                </div>
+                {% if not data.nginx_error_by_level %}
+                <p style="color: var(--text-muted); text-align: center;">No levels data available.</p>
+                {% else %}
+                <div style="display: flex; flex-direction: column; gap: 1rem; margin-top: 1rem;">
+                    {% for lev in data.nginx_error_by_level %}
+                    <div>
+                        <div
+                            style="display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 0.35rem;">
+                            <span style="font-weight: 600; text-transform: uppercase;">{{ lev.level }}</span>
+                            <span style="color: var(--text-muted);">{{ lev.count }} events</span>
+                        </div>
+                        <div
+                            style="height: 6px; background: rgba(255,255,255,0.05); border-radius: 3px; overflow: hidden;">
+                            <div
+                                style="height: 100%; background: {% if lev.level in ['error', 'crit', 'alert', 'emerg'] %}var(--danger){% else %}var(--warning){% endif %}; width: min(100%, {{ (lev.count / summary.counts.nginx_error * 100)|round }}%);">
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="glass-card">
+            <div class="card-header">
+                <span class="card-title">🛡️ Critical Syslog Anomalies & Process Errors</span>
+            </div>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Process Name</th>
+                            <th>Severity</th>
+                            <th style="text-align: right;">Occurrences</th>
+                            <th>Last Seen</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if not data.syslog_top_errors %}
+                        <tr>
+                            <td colspan="4" style="text-align: center; color: var(--text-muted);">No system syslog
+                                errors matching severity criteria.</td>
+                        </tr>
+                        {% else %}
+                        {% for r in data.syslog_top_errors %}
+                        <tr>
+                            <td style="font-weight: 600;">{{ r.process }}</td>
+                            <td><span class="badge badge-{{ r.severity }}">{{ r.severity }}</span></td>
+                            <td style="text-align: right; font-weight: 700;">{{ r.count }}</td>
+                            <td style="color: var(--text-muted);">{{ r.last_seen.replace('T', ' ')[:19] if r.last_seen
+                                else 'N/A' }}</td>
+                        </tr>
+                        {% endfor %}
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        {% elif active_tab == 'security' %}
+        <!-- Security Tab Content -->
+        <div class="split-layout">
+            <div style="display: flex; flex-direction: column; gap: 2rem;">
+                <!-- Suspicious activity alarms -->
+                <div class="glass-card">
+                    <div class="card-header">
+                        <span class="card-title">🚨 Threat Alert Feed</span>
+                    </div>
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Timestamp</th>
+                                    <th>Category</th>
+                                    <th>Severity</th>
+                                    <th>Origin IP</th>
+                                    <th>Details</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% if not data.suspicious_activities %}
+                                <tr>
+                                    <td colspan="5"
+                                        style="text-align: center; color: var(--text-muted); padding: 1.5rem 0;">Clear
+                                        audit report: no threat anomalies flagged in this period.</td>
+                                </tr>
+                                {% else %}
+                                {% for s in data.suspicious_activities %}
+                                <tr>
+                                    <td style="color: var(--text-muted); font-size: 0.8rem; white-space: nowrap;">{{
+                                        s.timestamp.replace('T', ' ')[:19] }}</td>
+                                    <td style="font-weight: 600;">{{ s.category }}</td>
+                                    <td><span class="badge badge-{{ s.severity }}">{{ s.severity }}</span></td>
+                                    <td style="font-family: monospace;">{{ s.source_ip or 'local' }}</td>
+                                    <td style="font-size: 0.85rem;">{{ s.details }}</td>
+                                </tr>
+                                {% endfor %}
+                                {% endif %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Sudo execution logs -->
+                <div class="glass-card">
+                    <div class="card-header">
+                        <span class="card-title">🔧 Recent Administrative Sudo Commands</span>
+                    </div>
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Execution Time</th>
+                                    <th>Trigger Username</th>
+                                    <th>Command String / Context</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% if not data.recent_sudo_executions %}
+                                <tr>
+                                    <td colspan="3"
+                                        style="text-align: center; color: var(--text-muted); padding: 1.5rem 0;">No sudo
+                                        commands logged.</td>
+                                </tr>
+                                {% else %}
+                                {% for cmd in data.recent_sudo_executions %}
+                                <tr>
+                                    <td style="color: var(--text-muted); font-size: 0.8rem; white-space: nowrap;">{{
+                                        cmd.timestamp.replace('T', ' ')[:19] }}</td>
+                                    <td style="font-weight: 600;">{{ cmd.username or 'unknown' }}</td>
+                                    <td class="log-row" style="color: var(--warning);">{{ cmd.command }}</td>
+                                </tr>
+                                {% endfor %}
+                                {% endif %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sidebar column -->
+            <div style="display: flex; flex-direction: column; gap: 2rem;">
+                <!-- SSH Breakdown card -->
+                <div class="glass-card">
+                    <div class="card-header">
+                        <span class="card-title">🔑 SSH Logins Profile</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-around; margin: 1.5rem 0;">
+                        <div style="text-align: center;">
+                            <p style="font-size: 2rem; font-weight: 700; color: var(--success);">{{
+                                data.ssh_logins.success }}</p>
+                            <p style="color: var(--text-muted); font-size: 0.75rem; text-transform: uppercase;">Accepted
+                            </p>
+                        </div>
+                        <div style="text-align: center;">
+                            <p style="font-size: 2rem; font-weight: 700; color: var(--danger);">{{
+                                data.ssh_logins.failure }}</p>
+                            <p style="color: var(--text-muted); font-size: 0.75rem; text-transform: uppercase;">Failed
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Top Brute IPs -->
+                <div class="glass-card">
+                    <div class="card-header">
+                        <span class="card-title">💥 Top Failed Login IPs</span>
+                    </div>
+                    <div class="table-container">
+                        {% if not data.top_failed_ips %}
+                        <p style="color: var(--text-muted); font-size: 0.85rem; text-align: center; padding: 1rem 0;">No
+                            login failures recorded.</p>
+                        {% else %}
+                        {% for ip_item in data.top_failed_ips %}
+                        <div class="ip-item">
+                            <span class="ip-address">{{ ip_item.ip }}</span>
+                            <span class="ip-count">{{ ip_item.count }} failures</span>
+                        </div>
+                        {% endfor %}
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {% elif active_tab == 'traffic' %}
+        <!-- Traffic Tab Content -->
+        <div class="split-layout">
+            <div class="glass-card">
+                <div class="card-header">
+                    <span class="card-title">📈 Nginx Network Requests over Time</span>
+                </div>
+                <div class="chart-box">
+                    <canvas id="trafficHourChart"></canvas>
+                </div>
+            </div>
+
+            <div class="glass-card">
+                <div class="card-header">
+                    <span class="card-title">🎯 Status Codes breakdown</span>
+                </div>
+                <div class="chart-box">
+                    <canvas id="statusCodeChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <div class="split-layout">
+            <div class="glass-card">
+                <div class="card-header">
+                    <span class="card-title">🔗 Top Requested Assets</span>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Resource URI Path</th>
+                                <th style="text-align: right;">Total Requests</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% if not data.top_requested_paths %}
+                            <tr>
+                                <td colspan="2" style="text-align: center; color: var(--text-muted);">No request traffic
+                                    parsed yet.</td>
+                            </tr>
+                            {% else %}
+                            {% for p in data.top_requested_paths %}
+                            <tr>
+                                <td class="log-row" style="color: #60a5fa;">{{ p.path }}</td>
+                                <td style="text-align: right; font-weight: 700;">{{ p.count }}</td>
+                            </tr>
+                            {% endfor %}
+                            {% endif %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="glass-card">
+                <div class="card-header">
+                    <span class="card-title">🌍 Top Client IP Addresses</span>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Client IP</th>
+                                <th style="text-align: right;">Total Hits</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% if not data.top_traffic_ips %}
+                            <tr>
+                                <td colspan="2" style="text-align: center; color: var(--text-muted);">No client IPs
+                                    found.</td>
+                            </tr>
+                            {% else %}
+                            {% for c in data.top_traffic_ips %}
+                            <tr>
+                                <td style="font-family: monospace;">{{ c.ip }}</td>
+                                <td style="text-align: right; font-weight: 700; color: var(--primary);">{{ c.count }}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                            {% endif %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Inject Charts Javascript logic -->
+        <script>
+            // Format hours lists
+            const hours = [{% for r in data.requests_by_hour %}'{{ r.hour[-8:-3] if "T" in r.hour else r.hour }}', {% endfor %}];
+            const counts = [{% for r in data.requests_by_hour %}{ { r.count } }, {% endfor %}];
+
+            const statusLabels = [{% for r in data.status_code_distribution %}'{{ r.status }}', {% endfor %}];
+            const statusCounts = [{% for r in data.status_code_distribution %}{ { r.count } }, {% endfor %}];
+
+            // Network Line Graph
+            const ctxHour = document.getElementById('trafficHourChart').getContext('2d');
+            new Chart(ctxHour, {
+                type: 'line',
+                data: {
+                    labels: hours,
+                    datasets: [{
+                        label: 'Requests',
+                        data: counts,
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        borderWidth: 2.5,
+                        tension: 0.4,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: '#94a3b8' } },
+                        y: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#94a3b8', precision: 0 } }
+                    }
+                }
+            });
+
+            // Status doughnut chart
+            const ctxStatus = document.getElementById('statusCodeChart').getContext('2d');
+            new Chart(ctxStatus, {
+                type: 'doughnut',
+                data: {
+                    labels: statusLabels,
+                    datasets: [{
+                        data: statusCounts,
+                        backgroundColor: [
+                            '#10b981', // 2xx
+                            '#3b82f6', // 3xx
+                            '#f59e0b', // 4xx
+                            '#ef4444', // 5xx
+                            '#a855f7'  // others
+                        ],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'right',
+                            labels: { color: '#f8fafc', font: { family: 'Outfit', size: 11 } }
+                        }
+                    }
+                }
+            });
+        </script>
+        {% endif %}
+    </main>
+</body>
+
+</html>
